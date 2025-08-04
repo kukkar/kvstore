@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  kvstore-node1:
+    build: .
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    environment:
+      - PORT=8080
+      - DATA_DIR=/data
+      - NODE_ID=kvstore-node1
+      - REPLICATION=true
+      - PEERS=kvstore-node1:9090,kvstore-node2:9090,kvstore-node3:9090
+      - RAFT_PORT=9090
+    volumes:
+      - kvstore-data1:/data
+    command: ["./kvstore", "-port=8080", "-data-dir=/data", "-node-id=kvstore-node1", "-replication=true", "-peers=kvstore-node1:9090,kvstore-node2:9090,kvstore-node3:9090", "-raft-port=9090"]
+
+  kvstore-node2:
+    build: .
+    ports:
+      - "8081:8080"
+      - "9091:9090"
+    environment:
+      - PORT=8080
+      - DATA_DIR=/data
+      - NODE_ID=kvstore-node2
+      - REPLICATION=true
+      - PEERS=kvstore-node1:9090,kvstore-node2:9090,kvstore-node3:9090
+      - RAFT_PORT=9090
+    volumes:
+      - kvstore-data2:/data
+    command: ["./kvstore", "-port=8080", "-data-dir=/data", "-node-id=kvstore-node2", "-replication=true", "-peers=kvstore-node1:9090,kvstore-node2:9090,kvstore-node3:9090", "-raft-port=9090"]
+
+  kvstore-node3:
+    build: .
+    ports:
+      - "8082:8080"
+      - "9092:9090"
+    environment:
+      - PORT=8080
+      - DATA_DIR=/data
+      - NODE_ID=kvstore-node3
+      - REPLICATION=true
+      - PEERS=kvstore-node1:9090,kvstore-node2:9090,kvstore-node3:9090
+      - RAFT_PORT=9090
+    volumes:
+      - kvstore-data3:/data
+    command: ["./kvstore", "-port=8080", "-data-dir=/data", "-node-id=kvstore-node3", "-replication=true", "-peers=kvstore-node1:9090,kvstore-node2:9090,kvstore-node3:9090", "-raft-port=9090"]
+
+  loadbalancer:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx-bridge.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - kvstore-node1
+      - kvstore-node2
+      - kvstore-node3
+
+volumes:
+  kvstore-data1:
+  kvstore-data2:
+  kvstore-data3:

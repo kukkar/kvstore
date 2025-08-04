@@ -1,0 +1,79 @@
+version: '3.8'
+
+services:
+  kvstore-node1:
+    build: .
+    network_mode: host
+    volumes:
+      - kvstore-data1:/data
+    environment:
+      - PORT=8080
+      - DATA_DIR=/data
+      - NODE_ID=kvstore-node1
+      - REPLICATION=true
+      - PEERS=127.0.0.1:9090,127.0.0.1:9091,127.0.0.1:9092
+      - RAFT_PORT=9090
+    command: ["./kvstore", "-port=8080", "-data-dir=/data", "-node-id=kvstore-node1", "-replication=true", "-peers=127.0.0.1:9090,127.0.0.1:9091,127.0.0.1:9092", "-raft-port=9090"]
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  kvstore-node2:
+    build: .
+    network_mode: host
+    volumes:
+      - kvstore-data2:/data
+    environment:
+      - PORT=8081
+      - DATA_DIR=/data
+      - NODE_ID=kvstore-node2
+      - REPLICATION=true
+      - PEERS=127.0.0.1:9090,127.0.0.1:9091,127.0.0.1:9092
+      - RAFT_PORT=9091
+    command: ["./kvstore", "-port=8081", "-data-dir=/data", "-node-id=kvstore-node2", "-replication=true", "-peers=127.0.0.1:9090,127.0.0.1:9091,127.0.0.1:9092", "-raft-port=9091"]
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  kvstore-node3:
+    build: .
+    network_mode: host
+    volumes:
+      - kvstore-data3:/data
+    environment:
+      - PORT=8082
+      - DATA_DIR=/data
+      - NODE_ID=kvstore-node3
+      - REPLICATION=true
+      - PEERS=127.0.0.1:9090,127.0.0.1:9091,127.0.0.1:9092
+      - RAFT_PORT=9092
+    command: ["./kvstore", "-port=8082", "-data-dir=/data", "-node-id=kvstore-node3", "-replication=true", "-peers=127.0.0.1:9090,127.0.0.1:9091,127.0.0.1:9092", "-raft-port=9092"]
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8082/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Load balancer (nginx) - routes to healthy nodes  
+  loadbalancer:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx-cluster.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - kvstore-node1
+      - kvstore-node2
+      - kvstore-node3
+
+volumes:
+  kvstore-data1:
+  kvstore-data2:
+  kvstore-data3:

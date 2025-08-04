@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"kvstore/internal/cluster"
 	"kvstore/internal/config"
 	"kvstore/internal/store"
 )
@@ -16,6 +17,7 @@ import (
 type HTTPServer struct {
 	config  *config.Config
 	storage store.Storage
+	cluster *cluster.ClusterManager
 	server  *http.Server
 }
 
@@ -26,12 +28,22 @@ func NewHTTPServer(cfg *config.Config, storage store.Storage) *HTTPServer {
 		storage: storage,
 	}
 
+	// Initialize cluster manager if replication is enabled
+	if cfg.ReplicationEnabled {
+		server.cluster = cluster.NewClusterManager(cfg, storage)
+	}
+
 	return server
 }
 
 // Start starts the HTTP server
 func (s *HTTPServer) Start() error {
 	// Start cluster manager if enabled
+	if s.cluster != nil {
+		if err := s.cluster.Start(); err != nil {
+			return fmt.Errorf("failed to start cluster manager: %w", err)
+		}
+	}
 
 	mux := http.NewServeMux()
 
@@ -42,6 +54,8 @@ func (s *HTTPServer) Start() error {
 	mux.HandleFunc("/api/v1/range", s.handleRange)
 	mux.HandleFunc("/api/v1/batch", s.handleBatch)
 	mux.HandleFunc("/api/v1/stats", s.handleStats)
+	mux.HandleFunc("/api/v1/status", s.handleStatus)
+	mux.HandleFunc("/api/v1/cluster", s.handleCluster)
 	mux.HandleFunc("/health", s.handleHealth)
 
 	s.server = &http.Server{
@@ -256,6 +270,52 @@ func (s *HTTPServer) handleStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(stats)
+}
+
+// GET /api/v1/status
+func (s *HTTPServer) handleStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	status := map[string]interface{}{
+		"node_id":   s.config.NodeID,
+		"state":     "running",
+		"term":      0,
+		"is_leader": true, // Default for single node
+	}
+
+	// If replicated storage, get Raft status
+	if replicatedStore, ok := s.storage.(*store.ReplicatedStore); ok {
+		leaderID, term, isLeader := replicatedStore.GetLeaderInfo()
+		status["leader_id"] = leaderID
+		status["term"] = term
+		status["is_leader"] = isLeader
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(status)
+}
+
+// GET /api/v1/cluster
+func (s *HTTPServer) handleCluster(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	if s.cluster == nil {
+		http.Error(w, "Clustering not enabled", http.StatusServiceUnavailable)
+		return
+	}
+
+	clusterStatus := s.cluster.GetClusterStatus()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(clusterStatus)
 }
 
 // GET /health
